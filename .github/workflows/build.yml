@@ -27,7 +27,7 @@ jobs:
         with:
           gradle-version: 9.4.1
       - name: Test and build
-        run: gradle --no-daemon testReleaseUnitTest assembleRelease
+        run: gradle --no-daemon testDebugUnitTest assembleRelease
       - name: Collect APK
         run: |
           cp app/build/outputs/apk/release/app-release.apk commands.apk
