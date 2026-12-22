@@ -1,7 +1,6 @@
 package com.hyouka.commands
 
 import android.app.Application
-import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -81,22 +80,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         update(data.copy(lastCommand = text.take(4096)))
     }
 
-    fun setAppearance(theme: ThemeChoice, scale: Float) = update(data.copy(theme = theme, fontScale = scale))
-
-    fun clearHistory() = update(data.copy(history = emptyList()))
-
     fun run() {
         val text = command.trim()
         if (text.isEmpty() || running) return
         running = true
         output = ""
         viewModelScope.launch {
-            var exit = -1
-            var cancelled = false
             output = try {
                 val r = shell.run(text)
-                exit = r.exitCode
-                cancelled = r.cancelled
                 listOfNotNull(
                     r.stdout.trimEnd().ifEmpty { null },
                     r.stderr.trimEnd().ifEmpty { null },
@@ -112,8 +103,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 e.message ?: e.toString()
             }
             running = false
-            val item = HistoryItem(text, output.take(4000), exit, cancelled)
-            update(data.copy(history = (listOf(item) + data.history).take(20)))
             refresh()
         }
     }
@@ -204,26 +193,4 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun exportBackup() {
-        val content = store.backup(data)
-        io("Export failed") {
-            val name = "commands-backup-${System.currentTimeMillis()}.json"
-            store.saveToDownloads(content, name, "application/json")
-            "Saved $name in Downloads."
-        }
-    }
-
-    fun readBackup(uri: Uri, onReady: (AppData) -> Unit) {
-        viewModelScope.launch {
-            runCatching { withContext(Dispatchers.IO) { store.parseBackup(store.read(uri)) } }
-                .onSuccess(onReady)
-                .onFailure { message("Invalid backup: ${it.message}") }
-        }
-    }
-
-    fun restore(backup: AppData) {
-        update(backup)
-        command = backup.lastCommand
-        message("Preferences and history restored.")
-    }
 }

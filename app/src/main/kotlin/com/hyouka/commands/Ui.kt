@@ -1,14 +1,7 @@
 package com.hyouka.commands
 
-import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,79 +13,47 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.Density
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlin.math.roundToInt
 
 @Composable
 fun CommandsApp(model: MainViewModel) {
-    val dark = when (model.data.theme) {
-        ThemeChoice.dark -> true
-        ThemeChoice.light -> false
-        ThemeChoice.system -> isSystemInDarkTheme()
-    }
-    val back = if (dark) Color.Black else Color.White
-    val fore = if (dark) Color.White else Color.Black
-    val base = if (dark) darkColorScheme() else lightColorScheme()
-    val colors = base.copy(
-        primary = fore, onPrimary = back, secondary = fore, onSecondary = back,
-        background = back, onBackground = fore, surface = back, onSurface = fore,
-        onSurfaceVariant = fore, surfaceContainer = back, surfaceContainerHigh = back,
-        surfaceContainerHighest = back, outline = fore,
+    val colors = darkColorScheme(
+        primary = Color.White, onPrimary = Color.Black, secondary = Color.White, onSecondary = Color.Black,
+        background = Color.Black, onBackground = Color.White, surface = Color.Black, onSurface = Color.White,
+        onSurfaceVariant = Color.White, surfaceContainer = Color.Black, surfaceContainerHigh = Color.Black,
+        surfaceContainerHighest = Color.Black, outline = Color.White,
     )
-    val activity = LocalContext.current as ComponentActivity
-    LaunchedEffect(dark) {
-        val style =
-            if (dark) SystemBarStyle.dark(Color.Transparent.toArgb())
-            else SystemBarStyle.light(Color.Transparent.toArgb(), Color.Transparent.toArgb())
-        activity.enableEdgeToEdge(style, style)
-    }
-    val density = LocalDensity.current
-    CompositionLocalProvider(
-        LocalDensity provides Density(density.density, density.fontScale * model.data.fontScale)
-    ) {
-        MaterialTheme(colorScheme = colors) { Home(model) }
-    }
+    MaterialTheme(colorScheme = colors) { Home(model) }
 }
 
-private enum class Sheet { NONE, PREFERENCES, HISTORY, DIAGNOSTICS }
+/** Keeps typed and shown text left-to-right, even on an Arabic phone or with Arabic input. */
+private val ltr = TextStyle(textDirection = TextDirection.Ltr, textAlign = TextAlign.Left)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Home(model: MainViewModel) {
     val snackbar = remember { SnackbarHostState() }
-    var sheet by remember { mutableStateOf(Sheet.NONE) }
-    var menu by remember { mutableStateOf(false) }
     var sectionMenu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
-    var backup by remember { mutableStateOf<AppData?>(null) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) model.readBackup(uri) { backup = it }
-    }
     LaunchedEffect(Unit) { model.messages.collect { snackbar.showSnackbar(it) } }
     val status = model.status
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            TopAppBar(title = { Text("Commands") }, actions = {
-                TextButton(onClick = { menu = true }) { Text("Menu") }
-                DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    fun pick(action: () -> Unit) = { menu = false; action() }
-                    Item("App preferences", pick { sheet = Sheet.PREFERENCES })
-                    Item("Command history", pick { sheet = Sheet.HISTORY })
-                    Item("Export backup", pick(model::exportBackup))
-                    Item("Import backup", pick { picker.launch(arrayOf("application/json")) })
-                    Item("Shizuku diagnostics", pick { model.refresh(); sheet = Sheet.DIAGNOSTICS })
-                }
-            })
+        topBar = { TopAppBar(title = { Text("Commands") }) },
+        bottomBar = {
+            OutlinedButton(
+                onClick = model::saveOutput,
+                enabled = model.output.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+            ) { Text("Save output") }
         },
     ) { padding ->
         Column(
@@ -126,7 +87,7 @@ private fun Home(model: MainViewModel) {
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !model.running,
                 placeholder = { Text("Enter a shell command") },
-                textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
+                textStyle = LocalTextStyle.current.merge(ltr).copy(fontFamily = FontFamily.Monospace),
                 maxLines = 5,
             )
             OutlinedButton(
@@ -145,14 +106,9 @@ private fun Home(model: MainViewModel) {
             if (model.running) LinearProgressIndicator(Modifier.fillMaxWidth())
             Box(Modifier.fillMaxWidth().height(260.dp).verticalScroll(rememberScrollState())) {
                 SelectionContainer {
-                    Text(model.output, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+                    Text(model.output, Modifier.fillMaxWidth(), style = ltr, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
                 }
             }
-            OutlinedButton(
-                onClick = model::saveOutput,
-                enabled = model.output.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Save output") }
         }
     }
 
@@ -163,32 +119,8 @@ private fun Home(model: MainViewModel) {
         onDismiss = { confirm = false },
     ) { model.run() }
 
-    backup?.let { data ->
-        Confirm(
-            "Restore app backup?",
-            "${data.history.size} history items. This replaces app preferences and history only.",
-            "Restore",
-            onDismiss = { backup = null },
-        ) { model.restore(data) }
-    }
-
-    when (sheet) {
-        Sheet.NONE -> Unit
-        Sheet.PREFERENCES -> Preferences(model) { sheet = Sheet.NONE }
-        Sheet.HISTORY -> History(model) { sheet = Sheet.NONE }
-        Sheet.DIAGNOSTICS -> Info("Shizuku diagnostics", { sheet = Sheet.NONE }) {
-            Text(
-                "Installed: ${yes(status.installed)}\nService running: ${yes(status.running)}\n" +
-                    "Permission granted: ${yes(status.permission)}\n" +
-                    "UserService connected: ${yes(status.connected)}\n\n${status.message}"
-            )
-        }
-    }
-
     model.sectionState?.let { SectionDialog(model, it, snackbar) }
 }
-
-private fun yes(value: Boolean) = if (value) "Yes" else "No"
 
 @Composable
 private fun Item(text: String, onClick: () -> Unit) = DropdownMenuItem(text = { Text(text) }, onClick = onClick)
@@ -201,88 +133,6 @@ private fun Confirm(title: String, text: String, action: String, onDismiss: () -
         text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton({ onDismiss(); onConfirm() }) { Text(action) } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun Info(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = content,
-        confirmButton = { TextButton(onDismiss) { Text("Close") } },
-    )
-}
-
-@Composable
-private fun Preferences(model: MainViewModel, onDismiss: () -> Unit) {
-    var theme by remember { mutableStateOf(model.data.theme) }
-    var scale by remember { mutableFloatStateOf(model.data.fontScale) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("App preferences") },
-        text = {
-            Column {
-                ThemeChoice.entries.forEach { choice ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable { theme = choice },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(theme == choice, onClick = { theme = choice })
-                        Text(choice.name.replaceFirstChar { it.uppercase() })
-                    }
-                }
-                Text("Text size: ${(scale * 100).roundToInt()}%")
-                Slider(scale, { scale = it }, valueRange = 0.85f..1.4f, steps = 10)
-            }
-        },
-        confirmButton = { TextButton({ model.setAppearance(theme, scale); onDismiss() }) { Text("Save") } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun History(model: MainViewModel, onDismiss: () -> Unit) {
-    var clearing by remember { mutableStateOf(false) }
-    val history = model.data.history
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Command history") },
-        text = {
-            if (history.isEmpty()) Text("No commands saved yet.")
-            else LazyColumn {
-                items(history) { item ->
-                    val result = when {
-                        item.cancelled -> "Cancelled"
-                        item.exitCode == 0 -> "Success"
-                        else -> "Exit ${item.exitCode}"
-                    }
-                    Column(
-                        Modifier.fillMaxWidth().clickable(enabled = !model.running) {
-                            model.edit(item.command)
-                            model.message("Command loaded. Review it before running.")
-                            onDismiss()
-                        }.padding(vertical = 8.dp)
-                    ) {
-                        Text(item.command, maxLines = 2, fontFamily = FontFamily.Monospace)
-                        Text("${item.timestamp.replace('T', ' ').substringBefore('.')} · $result", fontSize = 11.sp)
-                        Text(item.output, maxLines = 2, fontSize = 11.sp)
-                    }
-                    HorizontalDivider()
-                }
-            }
-        },
-        confirmButton = { TextButton(onDismiss) { Text("Close") } },
-        dismissButton = {
-            if (history.isNotEmpty()) TextButton({ clearing = true }) { Text("Clear history") }
-        },
-    )
-    if (clearing) Confirm(
-        "Clear command history?",
-        "This removes the saved history from this device.",
-        "Clear",
-        onDismiss = { clearing = false },
-        onConfirm = model::clearHistory,
     )
 }
 
@@ -307,6 +157,7 @@ private fun SectionDialog(model: MainViewModel, state: SectionState, snackbar: S
                 OutlinedTextField(
                     query, { query = it }, Modifier.fillMaxWidth(),
                     placeholder = { Text("Search by key or value") }, singleLine = true,
+                    textStyle = LocalTextStyle.current.merge(ltr),
                 )
                 Text("Tap to edit · Long-press to delete · ${visible.size} results", fontSize = 11.sp)
                 // The home snackbar sits behind this full-screen dialog, so show it here too.
@@ -329,8 +180,8 @@ private fun SectionDialog(model: MainViewModel, state: SectionState, snackbar: S
                                     },
                                 ).padding(vertical = 8.dp)
                             ) {
-                                Text(entry.key, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-                                Text(entry.value.ifEmpty { "(empty)" }, fontSize = 12.sp)
+                                Text(entry.key, style = ltr, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                                Text(entry.value.ifEmpty { "(empty)" }, style = ltr, fontSize = 12.sp)
                                 if (change != null) {
                                     Text("Before: ${change.previousValue} → Now: ${change.currentValue}", fontSize = 10.sp)
                                 }
@@ -349,7 +200,10 @@ private fun SectionDialog(model: MainViewModel, state: SectionState, snackbar: S
             onDismissRequest = { editing = null },
             title = { Text(entry.key) },
             text = {
-                OutlinedTextField(value, { value = it }, readOnly = readOnly, maxLines = 8)
+                OutlinedTextField(
+                    value, { value = it }, readOnly = readOnly, maxLines = 8,
+                    textStyle = LocalTextStyle.current.merge(ltr),
+                )
             },
             confirmButton = {
                 if (!readOnly) TextButton({ model.change(section, entry, value); editing = null }) { Text("Apply") }
