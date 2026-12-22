@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun CommandsApp(model: MainViewModel) {
@@ -44,6 +47,8 @@ private fun Home(model: MainViewModel) {
     var confirm by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { model.messages.collect { snackbar.showSnackbar(it) } }
     val status = model.status
+    val scope = rememberCoroutineScope()
+    var refreshing by remember { mutableStateOf(false) }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -56,17 +61,27 @@ private fun Home(model: MainViewModel) {
             ) { Text("Save output") }
         },
     ) { padding ->
+        // Triggers only when the page is already scrolled to the top.
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                scope.launch {
+                    refreshing = true
+                    model.refresh()
+                    delay(500)
+                    refreshing = false
+                }
+            },
+            modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
         Column(
-            Modifier.fillMaxSize().padding(padding).imePadding()
+            Modifier.fillMaxSize().imePadding()
                 .verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!status.ready) {
                 Text(status.message)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (status.running) OutlinedButton(model::requestPermission) { Text("Grant") }
-                    OutlinedButton(model::refresh) { Text("Refresh") }
-                }
+                if (status.running) OutlinedButton(model::requestPermission) { Text("Grant") }
             }
             Box {
                 OutlinedButton(
@@ -110,6 +125,7 @@ private fun Home(model: MainViewModel) {
                 }
             }
         }
+        }
     }
 
     if (confirm) Confirm(
@@ -136,7 +152,7 @@ private fun Confirm(title: String, text: String, action: String, onDismiss: () -
     )
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun SectionDialog(model: MainViewModel, state: SectionState, snackbar: SnackbarHostState) {
     var query by remember { mutableStateOf("") }
@@ -151,7 +167,6 @@ private fun SectionDialog(model: MainViewModel, state: SectionState, snackbar: S
             Column(Modifier.safeDrawingPadding().padding(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(section.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    TextButton(model::reload, enabled = !state.loading) { Text("Refresh") }
                     TextButton(model::closeSection) { Text("Close") }
                 }
                 OutlinedTextField(
@@ -162,11 +177,19 @@ private fun SectionDialog(model: MainViewModel, state: SectionState, snackbar: S
                 Text("Tap to edit · Long-press to delete · ${visible.size} results", fontSize = 11.sp)
                 // The home snackbar sits behind this full-screen dialog, so show it here too.
                 SnackbarHost(snackbar)
-                when {
-                    state.loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    state.error != null -> Text(state.error)
-                    visible.isEmpty() -> Text("No matching values.")
-                    else -> LazyColumn(Modifier.weight(1f)) {
+                PullToRefreshBox(
+                    isRefreshing = state.loading,
+                    onRefresh = model::reload,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                ) {
+                    // Messages are list items so that pulling also works on an error or empty list.
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        val note = when {
+                            state.error != null -> state.error
+                            !state.loading && visible.isEmpty() -> "No matching values."
+                            else -> null
+                        }
+                        if (note != null) item { Text(note) }
                         items(visible) { entry ->
                             val change = model.data.changes.firstOrNull {
                                 it.section == section.title && it.key == entry.key
