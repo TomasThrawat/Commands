@@ -1,6 +1,6 @@
 # Commands
 
-A Flutter Android shell-command app powered by a Shizuku UserService.
+A native Kotlin (Jetpack Compose) Android shell-command app powered by a Shizuku UserService.
 
 ## Shell execution
 
@@ -8,7 +8,7 @@ A Flutter Android shell-command app powered by a Shizuku UserService.
 - There is no automatic command timeout. A command remains active until it exits or you press Stop.
 - Stop cancels the active shell process; separately detached child processes may continue running.
 - Standard output and standard error are collected separately.
-- Output capture is bounded to 256 KiB per stream. Additional output is marked as truncated.
+- Output capture is bounded to 96 KiB per stream. Additional output is marked as truncated.
 - The shell uses a stable C locale and an Android system/vendor PATH.
 
 ## Requirements
@@ -17,4 +17,4 @@ Install and start Shizuku, then grant the app permission before running commands
 
 ## Build
 
-The GitHub Actions workflow runs Flutter analysis and tests, then builds the ARM64 release APK and packages the generated Flutter project.
+GitHub Actions runs the unit tests and builds the release APK. Locally: `gradle assembleRelease` (Gradle 9.4.1, JDK 17).
